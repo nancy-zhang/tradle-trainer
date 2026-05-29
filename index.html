@@ -538,11 +538,25 @@ _ts.onload = function() {
           }
         }
 
+        // Deferred hide: gives the cursor time to travel from the country onto
+        // the tooltip card (e.g. to click the OEC link) before it disappears.
+        var hideTimer = null;
+        function scheduleHide() {
+          clearTimeout(hideTimer);
+          hideTimer = setTimeout(function() {
+            hideTimer = null;
+            clearHover(); hideTT(); map.getCanvas().style.cursor='grab';
+            if (!resumeTimer) resumeTimer = setTimeout(function(){ resumeTimer=null; startSpin(); }, 5000);
+          }, 220);
+        }
+        function cancelHide() { clearTimeout(hideTimer); hideTimer = null; }
+
         map.on('mousemove', 'country-fill', function(e) {
 
           clearTimeout(resumeTimer); resumeTimer = null;
+          cancelHide();
           if (!e.features || !e.features.length) {
-            clearHover(); hideTT(); map.getCanvas().style.cursor='grab'; return;
+            map.getCanvas().style.cursor='grab'; scheduleHide(); return;
           }
           var f = e.features[0];
           var iso = f.properties.iso3 || '';
@@ -550,7 +564,16 @@ _ts.onload = function() {
           var fid = f.id;
           var cx = e.originalEvent.clientX, cy = e.originalEvent.clientY;
 
-          if (iso === lastHoveredIso) { posTT(cx, cy); return; }
+          // Safe zone: while the cursor is over (or just outside) the open card,
+          // freeze the hover so the user can reach the card and click its link.
+          if (tt.style.display === 'block') {
+            var r = tt.getBoundingClientRect();
+            if (cx >= r.left-28 && cx <= r.right+28 && cy >= r.top-28 && cy <= r.bottom+28) return;
+          }
+
+          // Same country: keep the card anchored where it appeared (don't chase
+          // the cursor) so it stays reachable.
+          if (iso === lastHoveredIso) return;
           clearHover();
 
           var base = getColor(iso) || '#25699f';
@@ -591,14 +614,17 @@ _ts.onload = function() {
         });
 
         map.on('mouseleave', 'country-fill', function() {
+          map.getCanvas().style.cursor='grab';
+          scheduleHide();
+        });
+
+        // Keep the card open while the cursor is on it, and hide once it leaves.
+        tt.addEventListener('mouseenter', function() {
+          cancelHide(); clearTimeout(resumeTimer); resumeTimer = null; stopSpin();
+        });
+        tt.addEventListener('mouseleave', function() {
           clearHover(); hideTT(); map.getCanvas().style.cursor='grab';
-          // Cursor left a country -- schedule spin resume
-          if (!resumeTimer) {
-            resumeTimer = setTimeout(function() {
-              resumeTimer = null;
-              startSpin();
-            }, 5000);
-          }
+          if (!resumeTimer) resumeTimer = setTimeout(function(){ resumeTimer=null; startSpin(); }, 5000);
         });
 
         // Cancel resume if cursor leaves the canvas entirely (e.g. moves to header)
